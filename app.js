@@ -512,7 +512,7 @@ function openItemForm(trip, item, preset = {}) {
       </div>
 
       <label>제목 *<input name="title" required maxlength="80" placeholder="예: 도톤보리 산책" value="${esc(v.title)}"></label>
-      ${whenPickerHTML(days, v, !item)}
+      ${whenPickerHTML(days, v)}
       <div><span class="lbl">분류</span><div class="cats">
         ${Object.entries(CATS).map(([k, [e, n]]) => `<label class="catpick"><input type="radio" name="cat" value="${k}" ${v.cat === k ? 'checked' : ''}><span>${e} ${n}</span></label>`).join('')}
       </div></div>
@@ -678,122 +678,73 @@ function mountRangePicker(f) {
   draw();
 }
 
-/* 일정: 날짜 카드 + 시간 선택 */
-const TIME_PRESETS = [['🌅', '아침', '08:00'], ['☀️', '오전', '10:00'], ['🍱', '점심', '12:00'], ['🌤️', '오후', '15:00'], ['🌆', '저녁', '18:00'], ['🌙', '밤', '21:00']];
-const HOUR_ROWS = [['새벽', 0], ['오전', 6], ['오후', 12], ['저녁', 18]];
-const DURATIONS = [30, 60, 90, 120, 180, 240];
-function whenPickerHTML(days, v, isNew) {
+/* 일정: 날짜 드롭다운 + 시/분 드롭다운 */
+const hourLabel = (h) => (h < 12 ? `오전 ${h === 0 ? 12 : h}시` : `오후 ${h === 12 ? 12 : h - 12}시`);
+function timeSelectHTML(key, value) {
+  const [h, m] = value ? value.split(':').map(Number) : [null, null];
+  const hours = Array.from({ length: 24 }, (_, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${hourLabel(i)}</option>`).join('');
+  const mins = Array.from({ length: 12 }, (_, i) => i * 5)
+    .map((x) => `<option value="${x}" ${x === m ? 'selected' : ''}>${pad(x)}분</option>`).join('');
+  return `<div class="tsel">
+      <select data-t="${key}" data-part="h" aria-label="${key === 'time' ? '시작' : '종료'} 시"><option value="">${key === 'time' ? '시간 미정' : '종료 없음'}</option>${hours}</select>
+      <select data-t="${key}" data-part="m" aria-label="${key === 'time' ? '시작' : '종료'} 분">${mins}</select>
+    </div>`;
+}
+function whenPickerHTML(days, v) {
   const sel = v.date && days.includes(v.date) ? v.date : '';
-  const card = (val, top, big, bottom, cls = '') => `
-    <label class="dcard ${cls}"><input type="radio" name="date" value="${val}" ${val === sel ? 'checked' : ''}>
-      <span><small>${top}</small><b>${big}</b><em>${bottom}</em></span></label>`;
-  const cards = days.map((d, i) => {
-    const dt = toDate(d), wd = dt.getDay();
-    const top = i === 0 || dt.getDate() === 1 ? `${dt.getMonth() + 1}월 · D${i + 1}` : `D${i + 1}`;
-    return card(d, top, dt.getDate(), WD[wd], [wd === 0 ? 'sun' : wd === 6 ? 'sat' : '', d === today() ? 'today' : ''].join(' '));
-  }).join('') + card('', '날짜', '📌', '미정', 'wish');
-  const timeOn = !!v.time || isNew;
+  const opts = days.map((d, i) => `<option value="${d}" ${d === sel ? 'selected' : ''}>D${i + 1} · ${koDate(d)}</option>`).join('') +
+    `<option value="" ${sel ? '' : 'selected'}>📌 날짜 미정 (후보)</option>`;
   return `
   <section class="when">
     <input type="hidden" name="time" value="${esc(v.time || '')}"><input type="hidden" name="endTime" value="${esc(v.endTime || '')}">
-    <div class="when-sum"><span class="when-ico">🗓️</span><b class="when-text"></b></div>
-    <span class="lbl">날짜</span>
-    <div class="daypick">${cards}</div>
-    <div class="when-row">
-      <span class="lbl">시간</span>
-      <div class="seg" role="tablist">
-        <button type="button" class="${timeOn ? 'on' : ''}" data-tmode="on">⏰ 시간 정하기</button>
-        <button type="button" class="${timeOn ? '' : 'on'}" data-tmode="off">시간 미정</button>
-      </div>
-    </div>
-    <div class="tp" ${timeOn ? '' : 'hidden'}>
-      <div class="tp-slots">
-        <button type="button" class="tp-slot on" data-slot="time"><small>시작</small><b>--:--</b></button>
-        <span class="tp-arrow">→</span>
-        <button type="button" class="tp-slot" data-slot="endTime"><small>종료</small><b>--:--</b></button>
-      </div>
-      <div class="tp-quick tp-presets">
-        ${TIME_PRESETS.map(([e, n, t]) => `<button type="button" class="qchip" data-preset="${t}">${e} ${n} <small>${t}</small></button>`).join('')}
-      </div>
-      <div class="tp-quick tp-durs" hidden>
-        ${DURATIONS.map((m) => `<button type="button" class="qchip" data-dur="${m}">+${durText(m)}</button>`).join('')}
-        <button type="button" class="qchip ghost" data-clear-end>종료 없음</button>
-      </div>
-      <div class="tp-hours">
-        ${HOUR_ROWS.map(([lbl, h0]) => `<div class="tp-row"><span class="tp-rl">${lbl}</span>${
-          [0, 1, 2, 3, 4, 5].map((k) => `<button type="button" class="tp-h" data-h="${h0 + k}">${h0 + k}</button>`).join('')}</div>`).join('')}
-      </div>
-      <div class="tp-mins"><span class="tp-rl">분</span>
-        ${[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m) => `<button type="button" class="tp-m" data-m="${m}">${pad(m)}</button>`).join('')}
-      </div>
+    <div class="when-sum"><span>🗓️</span><b class="when-text"></b></div>
+    <label>날짜<select name="date">${opts}</select></label>
+    <div class="when-times">
+      <div class="lbl-wrap"><span class="lbl">시작</span>${timeSelectHTML('time', v.time)}</div>
+      <div class="lbl-wrap"><span class="lbl">종료</span>${timeSelectHTML('endTime', v.endTime)}</div>
     </div>
   </section>`;
 }
 function mountWhenPicker(f) {
   const w = $('.when', f);
-  let slot = 'time';
-  const val = { time: f.time.value, endTime: f.endTime.value };
+  const get = (key, part) => $(`select[data-t="${key}"][data-part="${part}"]`, w);
+  const read = (key) => (get(key, 'h').value === '' ? '' : `${pad(+get(key, 'h').value)}:${pad(+get(key, 'm').value)}`);
+  const write = (key, t) => {
+    get(key, 'h').value = t ? String(+t.split(':')[0]) : '';
+    get(key, 'm').value = t ? String(+t.split(':')[1] - (+t.split(':')[1] % 5)) : '0';
+  };
+  let prev = { time: f.time.value, endTime: f.endTime.value };
   const draw = () => {
-    f.time.value = val.time; f.endTime.value = val.time ? val.endTime : '';
-    const on = !$('.tp', w).hidden;
-    $$('.tp-slot', w).forEach((b) => {
-      b.classList.toggle('on', b.dataset.slot === slot);
-      $('b', b).textContent = val[b.dataset.slot] || '--:--';
-    });
-    $('.tp-slot[data-slot=endTime]', w).disabled = !val.time;
-    $('.tp-presets', w).hidden = slot !== 'time';
-    $('.tp-durs', w).hidden = slot !== 'endTime';
-    const cur = val[slot];
-    const [ch, cm] = cur ? cur.split(':').map(Number) : [-1, -1];
-    $$('.tp-h', w).forEach((b) => b.classList.toggle('on', +b.dataset.h === ch));
-    $$('.tp-m', w).forEach((b) => b.classList.toggle('on', +b.dataset.m === cm));
-    $$('[data-preset]', w).forEach((b) => b.classList.toggle('on', b.dataset.preset === val.time));
-    const dur = val.time && val.endTime ? ((toMin(val.endTime) - toMin(val.time)) + 1440) % 1440 : 0;
-    $$('[data-dur]', w).forEach((b) => b.classList.toggle('on', +b.dataset.dur === dur));
-    // 요약
-    const d = (new FormData(f)).get('date');
+    const time = read('time'), endTime = time ? read('endTime') : '';
+    f.time.value = time; f.endTime.value = endTime;
+    get('time', 'm').disabled = !time;
+    get('endTime', 'h').disabled = !time;
+    get('endTime', 'm').disabled = !endTime;
+    const d = f.date.value;
     let txt = d ? koDate(d) : '📌 날짜 미정';
-    if (on && val.time) {
-      txt += ` · ${val.time}`;
-      if (val.endTime) txt += ` – ${val.endTime}${toMin(val.endTime) <= toMin(val.time) ? ' (다음날)' : ''} · ${durText(dur || 1440)}`;
+    if (time) {
+      txt += ` · ${time}`;
+      if (endTime) {
+        const dur = ((toMin(endTime) - toMin(time)) + 1440) % 1440 || 1440;
+        txt += ` – ${endTime}${toMin(endTime) <= toMin(time) ? ' (다음날)' : ''} · ${durText(dur)}`;
+      }
     } else txt += ' · 시간 미정';
     $('.when-text', w).textContent = txt;
+    prev = { time, endTime };
   };
-  const setVal = (v) => {
-    if (slot === 'time') {
-      // 시작을 옮기면 기존 소요 시간을 유지
-      if (val.time && val.endTime) val.endTime = fromMin(toMin(val.endTime) + toMin(v) - toMin(val.time));
-      val.time = v;
-    } else val.endTime = v;
-  };
-  w.addEventListener('change', (e) => { if (e.target.name === 'date') draw(); });
-  w.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    const ds = b.dataset;
-    if (ds.tmode) {
-      const on = ds.tmode === 'on';
-      $$('.seg button', w).forEach((x) => x.classList.toggle('on', x === b));
-      $('.tp', w).hidden = !on;
-      if (!on) { val.time = ''; val.endTime = ''; slot = 'time'; }
-    } else if (ds.slot) {
-      slot = ds.slot;
-    } else if (ds.preset) {
-      slot = 'time'; setVal(ds.preset);
-    } else if (ds.h) {
-      const m = val[slot] ? val[slot].split(':')[1] : '00';
-      setVal(`${pad(+ds.h)}:${m}`);
-    } else if (ds.m) {
-      let h = val[slot] ? val[slot].split(':')[0] : null;
-      if (h == null) h = slot === 'endTime' && val.time ? val.time.split(':')[0] : '09';
-      setVal(`${h}:${pad(+ds.m)}`);
-    } else if (ds.dur) {
-      if (val.time) val.endTime = fromMin(toMin(val.time) + Number(ds.dur));
-    } else if ('clearEnd' in ds) {
-      val.endTime = ''; slot = 'time';
-    } else return;
+  w.addEventListener('change', (e) => {
+    const key = e.target.dataset.t;
+    if (key === 'time') {
+      const time = read('time');
+      if (!time) write('endTime', '');
+      // 시작을 옮기면 기존 소요 시간 유지
+      else if (prev.time && prev.endTime) write('endTime', fromMin(toMin(prev.endTime) + toMin(time) - toMin(prev.time)));
+    } else if (key === 'endTime' && e.target.dataset.part === 'h' && read('endTime') && !prev.endTime) {
+      get('endTime', 'm').value = get('time', 'm').value;
+    }
     draw();
   });
+  write('time', f.time.value); write('endTime', f.endTime.value);
   draw();
 }
 
