@@ -451,10 +451,7 @@ function openTripForm(trip) {
     <form id="tripForm">
       <h3>${trip ? '여행 수정' : '새 여행'}</h3>
       <label>여행 이름 *<input name="title" required maxlength="60" placeholder="예: 오사카 먹방 여행" value="${esc(v.title)}"></label>
-      <div class="grid2">
-        <label>시작일 *<input type="date" name="start" required value="${esc(v.start)}"></label>
-        <label>종료일 *<input type="date" name="end" required value="${esc(v.end)}"></label>
-      </div>
+      ${rangePickerHTML(v.start, v.end)}
       <div class="grid2">
         <label>통화 단위<input name="currency" maxlength="6" placeholder="원, 엔, $" value="${esc(v.currency || '')}"></label>
         <div><span class="lbl">색상</span><div class="colors">
@@ -469,7 +466,7 @@ function openTripForm(trip) {
       </div>
     </form>`, (m) => {
     const f = $('#tripForm', m);
-    f.start.addEventListener('change', () => { if (!f.end.value || f.end.value < f.start.value) f.end.value = f.start.value; });
+    mountRangePicker(f);
     f.addEventListener('submit', (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f));
@@ -501,8 +498,6 @@ function openTripForm(trip) {
 function openItemForm(trip, item, preset = {}) {
   const days = daysOf(trip);
   const v = item || { title: '', date: preset.date ?? '', time: '', endTime: '', cat: 'sight', placeName: '', address: '', lat: null, lng: null, mapUrl: '', cost: '', memo: '' };
-  const dateOpts = days.map((d, i) => `<option value="${d}" ${v.date === d ? 'selected' : ''}>D${i + 1} · ${dLabel(d)}</option>`).join('') +
-    `<option value="" ${!v.date || !days.includes(v.date) ? 'selected' : ''}>📌 후보 (날짜 미정)</option>`;
   openModal(`
     <form id="itemForm" autocomplete="off">
       <h3>${item ? '일정 수정' : '일정 추가'} <span class="muted small">· ${esc(trip.title)}</span></h3>
@@ -517,11 +512,7 @@ function openItemForm(trip, item, preset = {}) {
       </div>
 
       <label>제목 *<input name="title" required maxlength="80" placeholder="예: 도톤보리 산책" value="${esc(v.title)}"></label>
-      <div class="grid3">
-        <label>날짜<select name="date">${dateOpts}</select></label>
-        <label>시작<input type="time" name="time" value="${esc(v.time || '')}"></label>
-        <label>종료<input type="time" name="endTime" value="${esc(v.endTime || '')}"></label>
-      </div>
+      ${whenPickerHTML(days, v, !item)}
       <div><span class="lbl">분류</span><div class="cats">
         ${Object.entries(CATS).map(([k, [e, n]]) => `<label class="catpick"><input type="radio" name="cat" value="${k}" ${v.cat === k ? 'checked' : ''}><span>${e} ${n}</span></label>`).join('')}
       </div></div>
@@ -551,6 +542,7 @@ function openItemForm(trip, item, preset = {}) {
     f.dataset.trip = trip.id;
     if (item) f.dataset.item = item.id;
     f.gmaps.addEventListener('input', () => applyParsed(f));
+    mountWhenPicker(f);
     if (preset.paste) { f.gmaps.value = preset.paste; applyParsed(f); }
     f.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -598,6 +590,211 @@ function applyParsed(f) {
     out.className = 'parse-result small warn';
     out.textContent = '장소 정보를 찾지 못했어요. Google 지도 링크인지 확인해 주세요.';
   }
+}
+
+/* ---------------- 날짜 · 시간 선택 UI ---------------- */
+const koDate = (s) => { const d = toDate(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
+const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return fmtDate(d); };
+const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const fromMin = (n) => { n = ((n % 1440) + 1440) % 1440; return `${pad(Math.floor(n / 60))}:${pad(n % 60)}`; };
+function durText(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return [h ? `${h}시간` : '', m ? `${m}분` : ''].filter(Boolean).join(' ');
+}
+
+/* 여행 기간: 달력에서 가는 날 → 오는 날 */
+function rangePickerHTML(start, end) {
+  return `
+  <div class="rp">
+    <input type="hidden" name="start" value="${esc(start)}"><input type="hidden" name="end" value="${esc(end)}">
+    <div class="rp-slots">
+      <button type="button" class="rp-slot on" data-slot="start"><small>🛫 가는 날</small><b></b></button>
+      <span class="rp-nights"></span>
+      <button type="button" class="rp-slot" data-slot="end"><small>🛬 오는 날</small><b></b></button>
+    </div>
+    <div class="rp-cal">
+      <div class="rp-nav">
+        <button type="button" class="rp-arrow" data-nav="-1" aria-label="이전 달">‹</button>
+        <b class="rp-month"></b>
+        <button type="button" class="rp-arrow" data-nav="1" aria-label="다음 달">›</button>
+      </div>
+      <div class="rp-week">${WD.map((w) => `<span>${w}</span>`).join('')}</div>
+      <div class="rp-grid"></div>
+      <p class="rp-hint small muted"></p>
+    </div>
+    <div class="rp-quick">
+      ${[[0, '당일치기'], [1, '1박 2일'], [2, '2박 3일'], [3, '3박 4일'], [4, '4박 5일'], [6, '6박 7일']]
+        .map(([n, t]) => `<button type="button" class="qchip" data-nights="${n}">${t}</button>`).join('')}
+    </div>
+  </div>`;
+}
+function mountRangePicker(f) {
+  const rp = $('.rp', f);
+  let start = f.start.value || today(), end = f.end.value || start, mode = 'start';
+  const view = toDate(start); view.setDate(1);
+  const draw = () => {
+    f.start.value = start; f.end.value = end;
+    const n = diffDays(end, start);
+    $('[data-slot=start] b', rp).textContent = koDate(start);
+    $('[data-slot=end] b', rp).textContent = koDate(end);
+    $$('.rp-slot', rp).forEach((b) => b.classList.toggle('on', b.dataset.slot === mode));
+    $('.rp-nights', rp).textContent = n === 0 ? '당일' : `${n}박 ${n + 1}일`;
+    $('.rp-hint', rp).textContent = mode === 'start' ? '가는 날을 선택하세요' : '오는 날을 선택하세요';
+    $$('.qchip', rp).forEach((b) => b.classList.toggle('on', +b.dataset.nights === n));
+    const y = view.getFullYear(), m = view.getMonth();
+    $('.rp-month', rp).textContent = `${y}년 ${m + 1}월`;
+    const first = new Date(y, m, 1).getDay(), dim = new Date(y, m + 1, 0).getDate(), t = today();
+    let html = '<span></span>'.repeat(first);
+    for (let d = 1; d <= dim; d++) {
+      const ds = fmtDate(new Date(y, m, d)), wd = (first + d - 1) % 7;
+      const cls = ['rp-day',
+        ds >= start && ds <= end ? 'in' : '', ds === start ? 'start' : '', ds === end ? 'end' : '',
+        ds === t ? 'today' : '', ds < t ? 'past' : '', wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''].filter(Boolean).join(' ');
+      html += `<button type="button" class="${cls}" data-d="${ds}" aria-label="${koDate(ds)}"><span>${d}</span></button>`;
+    }
+    $('.rp-grid', rp).innerHTML = html;
+  };
+  rp.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.d) {
+      const d = b.dataset.d;
+      if (mode === 'start' || d < start) { start = d; end = d; mode = 'end'; }
+      else if (diffDays(d, start) > 365) { toast('여행 기간은 1년 이내로 설정해 주세요.'); return; }
+      else { end = d; mode = 'start'; }
+    } else if (b.dataset.nav) {
+      view.setMonth(view.getMonth() + Number(b.dataset.nav));
+    } else if (b.dataset.slot) {
+      mode = b.dataset.slot;
+      const target = toDate(mode === 'start' ? start : end);
+      view.setFullYear(target.getFullYear(), target.getMonth(), 1);
+    } else if (b.dataset.nights) {
+      end = addDays(start, Number(b.dataset.nights)); mode = 'start';
+      const target = toDate(end);
+      if (target.getMonth() !== view.getMonth() && toDate(start).getMonth() !== view.getMonth()) view.setFullYear(target.getFullYear(), target.getMonth(), 1);
+    }
+    draw();
+  });
+  draw();
+}
+
+/* 일정: 날짜 카드 + 시간 선택 */
+const TIME_PRESETS = [['🌅', '아침', '08:00'], ['☀️', '오전', '10:00'], ['🍱', '점심', '12:00'], ['🌤️', '오후', '15:00'], ['🌆', '저녁', '18:00'], ['🌙', '밤', '21:00']];
+const HOUR_ROWS = [['새벽', 0], ['오전', 6], ['오후', 12], ['저녁', 18]];
+const DURATIONS = [30, 60, 90, 120, 180, 240];
+function whenPickerHTML(days, v, isNew) {
+  const sel = v.date && days.includes(v.date) ? v.date : '';
+  const card = (val, top, big, bottom, cls = '') => `
+    <label class="dcard ${cls}"><input type="radio" name="date" value="${val}" ${val === sel ? 'checked' : ''}>
+      <span><small>${top}</small><b>${big}</b><em>${bottom}</em></span></label>`;
+  const cards = days.map((d, i) => {
+    const dt = toDate(d), wd = dt.getDay();
+    const top = i === 0 || dt.getDate() === 1 ? `${dt.getMonth() + 1}월 · D${i + 1}` : `D${i + 1}`;
+    return card(d, top, dt.getDate(), WD[wd], [wd === 0 ? 'sun' : wd === 6 ? 'sat' : '', d === today() ? 'today' : ''].join(' '));
+  }).join('') + card('', '날짜', '📌', '미정', 'wish');
+  const timeOn = !!v.time || isNew;
+  return `
+  <section class="when">
+    <input type="hidden" name="time" value="${esc(v.time || '')}"><input type="hidden" name="endTime" value="${esc(v.endTime || '')}">
+    <div class="when-sum"><span class="when-ico">🗓️</span><b class="when-text"></b></div>
+    <span class="lbl">날짜</span>
+    <div class="daypick">${cards}</div>
+    <div class="when-row">
+      <span class="lbl">시간</span>
+      <div class="seg" role="tablist">
+        <button type="button" class="${timeOn ? 'on' : ''}" data-tmode="on">⏰ 시간 정하기</button>
+        <button type="button" class="${timeOn ? '' : 'on'}" data-tmode="off">시간 미정</button>
+      </div>
+    </div>
+    <div class="tp" ${timeOn ? '' : 'hidden'}>
+      <div class="tp-slots">
+        <button type="button" class="tp-slot on" data-slot="time"><small>시작</small><b>--:--</b></button>
+        <span class="tp-arrow">→</span>
+        <button type="button" class="tp-slot" data-slot="endTime"><small>종료</small><b>--:--</b></button>
+      </div>
+      <div class="tp-quick tp-presets">
+        ${TIME_PRESETS.map(([e, n, t]) => `<button type="button" class="qchip" data-preset="${t}">${e} ${n} <small>${t}</small></button>`).join('')}
+      </div>
+      <div class="tp-quick tp-durs" hidden>
+        ${DURATIONS.map((m) => `<button type="button" class="qchip" data-dur="${m}">+${durText(m)}</button>`).join('')}
+        <button type="button" class="qchip ghost" data-clear-end>종료 없음</button>
+      </div>
+      <div class="tp-hours">
+        ${HOUR_ROWS.map(([lbl, h0]) => `<div class="tp-row"><span class="tp-rl">${lbl}</span>${
+          [0, 1, 2, 3, 4, 5].map((k) => `<button type="button" class="tp-h" data-h="${h0 + k}">${h0 + k}</button>`).join('')}</div>`).join('')}
+      </div>
+      <div class="tp-mins"><span class="tp-rl">분</span>
+        ${[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((m) => `<button type="button" class="tp-m" data-m="${m}">${pad(m)}</button>`).join('')}
+      </div>
+    </div>
+  </section>`;
+}
+function mountWhenPicker(f) {
+  const w = $('.when', f);
+  let slot = 'time';
+  const val = { time: f.time.value, endTime: f.endTime.value };
+  const draw = () => {
+    f.time.value = val.time; f.endTime.value = val.time ? val.endTime : '';
+    const on = !$('.tp', w).hidden;
+    $$('.tp-slot', w).forEach((b) => {
+      b.classList.toggle('on', b.dataset.slot === slot);
+      $('b', b).textContent = val[b.dataset.slot] || '--:--';
+    });
+    $('.tp-slot[data-slot=endTime]', w).disabled = !val.time;
+    $('.tp-presets', w).hidden = slot !== 'time';
+    $('.tp-durs', w).hidden = slot !== 'endTime';
+    const cur = val[slot];
+    const [ch, cm] = cur ? cur.split(':').map(Number) : [-1, -1];
+    $$('.tp-h', w).forEach((b) => b.classList.toggle('on', +b.dataset.h === ch));
+    $$('.tp-m', w).forEach((b) => b.classList.toggle('on', +b.dataset.m === cm));
+    $$('[data-preset]', w).forEach((b) => b.classList.toggle('on', b.dataset.preset === val.time));
+    const dur = val.time && val.endTime ? ((toMin(val.endTime) - toMin(val.time)) + 1440) % 1440 : 0;
+    $$('[data-dur]', w).forEach((b) => b.classList.toggle('on', +b.dataset.dur === dur));
+    // 요약
+    const d = (new FormData(f)).get('date');
+    let txt = d ? koDate(d) : '📌 날짜 미정';
+    if (on && val.time) {
+      txt += ` · ${val.time}`;
+      if (val.endTime) txt += ` – ${val.endTime}${toMin(val.endTime) <= toMin(val.time) ? ' (다음날)' : ''} · ${durText(dur || 1440)}`;
+    } else txt += ' · 시간 미정';
+    $('.when-text', w).textContent = txt;
+  };
+  const setVal = (v) => {
+    if (slot === 'time') {
+      // 시작을 옮기면 기존 소요 시간을 유지
+      if (val.time && val.endTime) val.endTime = fromMin(toMin(val.endTime) + toMin(v) - toMin(val.time));
+      val.time = v;
+    } else val.endTime = v;
+  };
+  w.addEventListener('change', (e) => { if (e.target.name === 'date') draw(); });
+  w.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const ds = b.dataset;
+    if (ds.tmode) {
+      const on = ds.tmode === 'on';
+      $$('.seg button', w).forEach((x) => x.classList.toggle('on', x === b));
+      $('.tp', w).hidden = !on;
+      if (!on) { val.time = ''; val.endTime = ''; slot = 'time'; }
+    } else if (ds.slot) {
+      slot = ds.slot;
+    } else if (ds.preset) {
+      slot = 'time'; setVal(ds.preset);
+    } else if (ds.h) {
+      const m = val[slot] ? val[slot].split(':')[1] : '00';
+      setVal(`${pad(+ds.h)}:${m}`);
+    } else if (ds.m) {
+      let h = val[slot] ? val[slot].split(':')[0] : null;
+      if (h == null) h = slot === 'endTime' && val.time ? val.time.split(':')[0] : '09';
+      setVal(`${h}:${pad(+ds.m)}`);
+    } else if (ds.dur) {
+      if (val.time) val.endTime = fromMin(toMin(val.time) + Number(ds.dur));
+    } else if ('clearEnd' in ds) {
+      val.endTime = ''; slot = 'time';
+    } else return;
+    draw();
+  });
+  draw();
 }
 
 /* ---------------- 공유 링크 (서버 없이 URL에 담기) ---------------- */
