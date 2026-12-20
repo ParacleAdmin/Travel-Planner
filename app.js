@@ -77,7 +77,8 @@ function tripStatus(trip) {
 
 /* ---------------- 일정 유틸 ---------------- */
 const hasCoords = (it) => typeof it.lat === 'number' && typeof it.lng === 'number';
-const hasPlace = (it) => hasCoords(it) || !!(it.placeName || it.address);
+const hasPlace = (it) => hasCoords(it) || !!(it.placeName || it.address || it.mapUrl);
+const isApprox = (it) => !hasCoords(it) && !it.placeName && !it.address;
 const sortItems = (a) => [...a].sort((x, y) =>
   (x.time || '99:99').localeCompare(y.time || '99:99') || (x.created || 0) - (y.created || 0));
 const catOf = (it) => CATS[it.cat] || CATS.etc;
@@ -396,6 +397,7 @@ function mapPanelInner(items) {
       <b>${catOf(sel)[0]} ${esc(sel.placeName || sel.title)}</b>
       <a class="small" href="${esc(openUrl(sel))}" target="_blank" rel="noopener">Google 지도에서 열기 ↗</a>
     </div>
+    ${isApprox(sel) ? `<p class="map-note small">ℹ️ 짧은 링크(maps.app.goo.gl)는 위치 정보가 없어 <b>제목으로 검색한 위치</b>예요. 위치가 다르면 <button class="link-btn" data-act="editItem" data-id="${sel.id}">수정</button>에서 장소명이나 주소를 넣어 주세요.</p>` : ''}
     <iframe title="Google 지도" src="${esc(embedUrl(sel))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`;
 }
 
@@ -559,7 +561,7 @@ function openItemForm(trip, item, preset = {}) {
       if (item) { Object.assign(item, data); id = item.id; }
       else { id = uid(); trip.items.push({ id, created: Date.now(), done: false, ...data }); }
       save(); closeModal();
-      if (ui.day !== 'all') ui.day = data.date && days.includes(data.date) ? data.date : 'wish';
+      ui.day = data.date && days.includes(data.date) ? data.date : 'wish';
       ui.tripId = trip.id; ui.sel = id;
       if (location.hash !== `#/trip/${trip.id}`) go(`#/trip/${trip.id}`); else renderTrip(trip.id);
       toast(item ? '일정을 수정했어요.' : '일정을 추가했어요.');
@@ -585,7 +587,7 @@ function applyParsed(f) {
     out.innerHTML = '✅ ' + bits.join(' · ') + (r.short && r.lat == null ? '<br><span class="muted">단축 링크는 좌표를 못 읽어요. 장소명으로 지도에 표시됩니다.</span>' : '');
   } else if (r.short) {
     out.className = 'parse-result small warn';
-    out.innerHTML = '🔗 링크를 저장했어요. 단축 링크(maps.app.goo.gl)는 이름·좌표를 자동으로 읽을 수 없으니 <b>제목/장소명</b>을 직접 입력해 주세요.';
+    out.innerHTML = '🔗 링크를 저장했어요. 짧은 링크(maps.app.goo.gl)는 이름·좌표를 읽을 수 없어서 <b>제목</b>으로 지도에 표시해요. 정확한 위치를 원하면 장소명이나 주소도 입력해 주세요.';
   } else {
     out.className = 'parse-result small warn';
     out.textContent = '장소 정보를 찾지 못했어요. Google 지도 링크인지 확인해 주세요.';

@@ -368,3 +368,6 @@ textarea { resize: vertical; }
   .rp-slot { padding: .6rem .65rem; }
   .rp-slot b { font-size: .92rem; }
 }
+.map-note { margin: 0; padding: .5rem .9rem; background: #fef3c7; color: #78350f; border-bottom: 1px solid var(--line); }
+.map-note .link-btn { padding: 0; color: inherit; text-decoration: underline; }
+@media (prefers-color-scheme: dark) { .map-note { background: #3b2f0b; color: #fde68a; } }
